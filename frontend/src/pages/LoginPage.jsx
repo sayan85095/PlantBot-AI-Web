@@ -44,12 +44,28 @@ const LoginPage = () => {
 
         const profile = await response.json();
 
-        await googleLogin({
-          email: profile.email,
-          name: profile.name,
-          picture: profile.picture,
-          google_id: profile.sub
-        });
+        try {
+          await googleLogin({
+            email: profile.email,
+            name: profile.name,
+            picture: profile.picture,
+            google_id: profile.sub,
+            mode: 'login'
+          });
+        } catch (loginErr) {
+          if (loginErr.response?.status === 404) {
+            navigate('/register', {
+              replace: true,
+              state: {
+                email: profile.email || '',
+                name: profile.name || '',
+                notice: 'This Google email is not registered yet. Please register first before signing in!'
+              }
+            });
+            return;
+          }
+          throw loginErr;
+        }
 
         navigate(fromPage, { replace: true });
       } catch (err) {
@@ -84,6 +100,16 @@ const LoginPage = () => {
         navigate(fromPage, { replace: true });
       }
     } catch (err) {
+      if (err.response?.status === 404) {
+        navigate('/register', {
+          replace: true,
+          state: {
+            email: email.trim(),
+            notice: 'No account found with this email. Please register first before signing in!'
+          }
+        });
+        return;
+      }
       setError(err.response?.data?.detail || 'Invalid email or password credentials. Please check your details.');
     } finally {
       setLoading(false);

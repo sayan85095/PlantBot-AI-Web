@@ -8,7 +8,7 @@ from email.message import EmailMessage
 from datetime import datetime, timedelta
 from typing import List, Optional
 
-from fastapi import FastAPI, Depends, HTTPException, Request, status
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -400,12 +400,28 @@ PlantBot AI Team
     }
 
 @app.post("/auth/login", response_model=schemas.TokenResponse)
-def login(user_credentials: schemas.UserLogin, db: Session = Depends(get_db)):
+def login(
+    user_credentials: schemas.UserLogin,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
     user = get_user_by_email(db, user_credentials.email)
-    if not user or not verify_password(user_credentials.password, user.password_hash):
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not registered. Please register first before signing in."
+        )
+
+    if not verify_password(user_credentials.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password credentials."
+        )
+
+    if getattr(user, "is_blocked", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been blocked by an administrator."
         )
 
     if not user.is_verified:
@@ -413,6 +429,13 @@ def login(user_credentials: schemas.UserLogin, db: Session = Depends(get_db)):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Please verify your email with the OTP before logging in."
         )
+
+    background_tasks.add_task(
+        send_login_notification_email,
+        user.email,
+        user.name,
+        "Email & Password"
+    )
 
     access_token = create_access_token(data={"sub": user.email})
     refresh_token = create_refresh_token(data={"sub": user.email})
@@ -438,7 +461,11 @@ def refresh_token(payload: schemas.RefreshTokenRequest, db: Session = Depends(ge
 
 
 @app.post("/auth/verify-otp", response_model=schemas.MessageResponse)
-def verify_otp(payload: schemas.UserVerifyOTP, db: Session = Depends(get_db)):
+def verify_otp(
+    payload: schemas.UserVerifyOTP,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
     user = get_user_by_email(db, payload.email)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
@@ -453,6 +480,12 @@ def verify_otp(payload: schemas.UserVerifyOTP, db: Session = Depends(get_db)):
     user.verification_code = None
     user.verification_expiry = None
     db.commit()
+    background_tasks.add_task(
+        send_welcome_email,
+        user.email,
+        user.name,
+        "Email OTP Verification"
+    )
     return {"detail": "Email verified successfully."}
 
 
@@ -475,6 +508,45 @@ def resend_otp(payload: schemas.ResendOTPRequest, db: Session = Depends(get_db))
     if email_sent:
         return {"detail": "A new OTP has been generated and sent to your email."}
     return {"detail": f"OTP generated (SMTP not configured on server). Your verification code is: {user.verification_code}"}
+
+
+def send_welcome_email(to_email: str, name: str, method: str = "Email Registration") -> bool:
+    timestamp = datetime.utcnow().strftime("%d %b %Y, %I:%M %p UTC")
+    subject = "Welcome to PlantBot AI! Your Account Is Ready"
+    body = f"""Hello {name},
+
+Welcome to PlantBot AI! Your new account has been registered successfully via {method} on {timestamp}.
+
+You can now sign in anytime to:
+- Scan plant leaves for instant AI disease detection
+- Chat and voice-type with our 12-language AI Assistant
+- Download detailed PDF diagnostic reports and track scan history
+
+If you did not create this account, please contact us at botplantai@gmail.com.
+
+Regards,
+PlantBot AI Team
+"""
+    return send_email(to_email, subject, body)
+
+
+def send_login_notification_email(to_email: str, name: str, method: str = "Email & Password") -> bool:
+    timestamp = datetime.utcnow().strftime("%d %b %Y, %I:%M %p UTC")
+    subject = "PlantBot AI - New Login Alert"
+    body = f"""Hello {name},
+
+You have just logged in to your PlantBot AI account using {method}.
+
+Login Time: {timestamp}
+Account Email: {to_email}
+
+If this was you, no action is needed — happy farming!
+If you did not log in, please reset your password immediately or contact botplantai@gmail.com.
+
+Regards,
+PlantBot AI Team
+"""
+    return send_email(to_email, subject, body)
 
 
 def send_email(to_email: str, subject: str, body: str) -> bool:
@@ -506,11 +578,20 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
     sender_email = gmail_sender_email or smtp_user
 
     try:
-        message = EmailMessage()
+        from email.mime.multipart import MIMEMultipart
+        from email.mime.text import MIMEText
+        from email.mime.image import MIMEImage
+
+        leaf_cid = "plantbot-leaf@plantbot.ai"
+
+        # Use multipart/related as the outer container so Gmail reliably displays inline CID images
+        message = MIMEMultipart("related")
         message["Subject"] = subject
         message["From"] = f"PlantBot AI <{sender_email}>"
         message["To"] = to_email
-        message.set_content(body)
+
+        alt_part = MIMEMultipart("alternative")
+        alt_part.attach(MIMEText(body, "plain", "utf-8"))
 
         otp_match = re.search(r"(?<!\d)\d{6}(?!\d)", body)
         if otp_match:
@@ -554,7 +635,7 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
                     </table>
                   </td>
                   <td width="43%" valign="middle" align="center">
-                    <img src="cid:plantbot-leaf" alt="PlantBot AI 3D Leaf Vision Scanner" width="220" style="display:block;width:100%;max-width:220px;height:auto;border-radius:12px;">
+                    <img src="cid:plantbot-leaf@plantbot.ai" alt="PlantBot AI 3D Leaf Vision Scanner" width="220" style="display:block;width:100%;max-width:220px;height:auto;border-radius:12px;">
                     <div style="font-size:10px;letter-spacing:1px;color:#079b70;font-weight:bold;margin-top:9px;">AI VISION SCANNER</div>
                     <div style="font-size:11px;color:#64748b;margin-top:4px;">3D Leaf Health Vision</div>
                   </td>
@@ -568,18 +649,16 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
         </body></html>
         """.replace("{{OTP_SECTION}}", otp_section)
 
-        message.add_alternative(html_body, subtype="html")
+        alt_part.attach(MIMEText(html_body, "html", "utf-8"))
+        message.attach(alt_part)
+
         image_path = Path(__file__).resolve().parent / "email_assets" / "plantbot_leaf_email_artwork.png"
         if image_path.is_file():
-            html_part = message.get_payload()[-1]
-            html_part.add_related(
-                image_path.read_bytes(),
-                maintype="image",
-                subtype="png",
-                cid="<plantbot-leaf>",
-                filename=image_path.name,
-                disposition="inline",
-            )
+            img_part = MIMEImage(image_path.read_bytes(), _subtype="png", name=image_path.name)
+            img_part.add_header("Content-ID", f"<{leaf_cid}>")
+            img_part.add_header("X-Attachment-Id", leaf_cid)
+            img_part.add_header("Content-Disposition", "inline", filename=image_path.name)
+            message.attach(img_part)
         else:
             logger.warning("[PlantBot AI] Email leaf artwork not found: %s", image_path)
 
@@ -690,7 +769,11 @@ def get_me(current_user: models.User = Depends(get_current_user)):
 
 
 @app.post("/auth/google", response_model=schemas.TokenResponse)
-def google_login(payload: schemas.GoogleAuthRequest, db: Session = Depends(get_db)):
+def google_login(
+    payload: schemas.GoogleAuthRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
     email = payload.email
     if not email:
         raise HTTPException(
@@ -715,7 +798,18 @@ def google_login(payload: schemas.GoogleAuthRequest, db: Session = Depends(get_d
         db.commit()
         db.refresh(user)
         logger.info(f"[PlantBot AI] Google sign in for existing user '{user.email}'")
+        background_tasks.add_task(
+            send_login_notification_email,
+            user.email,
+            user.name,
+            "Google Sign-In"
+        )
     else:
+        if (payload.mode or "login").strip().lower() != "register":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Account not registered. Please register first before signing in."
+            )
         random_password = get_password_hash(f"GoogleSecret_{generate_random_code()}_{email}")
         user = models.User(
             name=payload.name or "Google User",
@@ -730,7 +824,13 @@ def google_login(payload: schemas.GoogleAuthRequest, db: Session = Depends(get_d
         db.add(user)
         db.commit()
         db.refresh(user)
-        logger.info(f"[PlantBot AI] Auto-created new user via Google Sign-In '{user.email}'")
+        logger.info(f"[PlantBot AI] Registered new user via Google Sign-Up '{user.email}'")
+        background_tasks.add_task(
+            send_welcome_email,
+            user.email,
+            user.name,
+            "Google Registration"
+        )
 
     access_token = create_access_token(data={"sub": user.email})
     refresh_token = create_refresh_token(data={"sub": user.email})

@@ -20,6 +20,7 @@ class GoogleAuthRequest(BaseModel):
     name: Optional[str] = None
     picture: Optional[str] = None
     google_id: Optional[str] = None
+    mode: Optional[str] = "login"  # "login" or "register"
 
 class SendPhoneOTPRequest(BaseModel):
     phone: str

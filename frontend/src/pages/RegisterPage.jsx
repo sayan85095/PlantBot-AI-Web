@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useTranslation } from 'react-i18next';
@@ -7,8 +7,10 @@ import { Sprout, User, Mail, Lock, AlertCircle, ArrowRight, Briefcase, Phone, Ey
 
 const RegisterPage = () => {
   const { t } = useTranslation();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const location = useLocation();
+  const [name, setName] = useState(location.state?.name || '');
+  const [email, setEmail] = useState(location.state?.email || '');
+  const [notice] = useState(location.state?.notice || '');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -86,6 +88,7 @@ const RegisterPage = () => {
           name: profile.name,
           picture: profile.picture,
           google_id: profile.sub,
+          mode: 'register',
         });
 
         navigate('/dashboard', { replace: true });
@@ -143,6 +146,13 @@ const RegisterPage = () => {
           <div className="border-t border-slate-200 dark:border-slate-800 w-full"></div>
           <span className="bg-white dark:bg-slate-900 px-3 text-[10px] uppercase font-bold text-slate-400 absolute">Or Fill Form</span>
         </div>
+
+        {notice && (
+          <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         {error && (
           <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-300 text-xs font-bold flex items-center gap-2">
