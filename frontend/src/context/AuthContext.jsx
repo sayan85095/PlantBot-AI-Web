@@ -7,6 +7,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem('plantbot_token') || '');
   const [loading, setLoading] = useState(true);
+  const [welcomePopup, setWelcomePopup] = useState(null);
   const [themeMode, setThemeModeState] = useState(
     localStorage.getItem('plantbot_theme') || 'system'
   );
@@ -139,6 +140,14 @@ export const AuthProvider = ({ children }) => {
     return res.data;
   };
 
+  const showWelcome = (type, name) => {
+    setWelcomePopup({ type, name: name || '' });
+  };
+
+  const clearWelcome = () => {
+    setWelcomePopup(null);
+  };
+
   const logout = () => {
     localStorage.removeItem('plantbot_token');
     localStorage.removeItem('plantbot_refresh_token');
@@ -164,6 +173,9 @@ export const AuthProvider = ({ children }) => {
         linkPhone,
         updateProfile,
         logout,
+        welcomePopup,
+        showWelcome,
+        clearWelcome,
         isAuthenticated: !!token && !!user
       }}
     >

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import { Mail, CheckCircle, AlertCircle, ArrowRight } from 'lucide-react';
 
@@ -14,6 +15,7 @@ const VerifyOTPPage = () => {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { showWelcome } = useAuth();
 
   const handleVerify = async (e) => {
     e.preventDefault();
@@ -23,7 +25,8 @@ const VerifyOTPPage = () => {
     try {
       const res = await api.post('/auth/verify-otp', { email, code });
       setMessage(res.data.detail);
-      navigate('/login');
+      showWelcome('verified', location.state?.name || email.split('@')[0]);
+      navigate('/login', { state: { email } });
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to verify OTP.');
     } finally {

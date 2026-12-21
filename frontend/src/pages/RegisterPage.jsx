@@ -18,7 +18,7 @@ const RegisterPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   
-  const { register, googleLogin } = useAuth();
+  const { register, googleLogin, showWelcome } = useAuth();
   const navigate = useNavigate();
 
   // Password strength logic
@@ -52,6 +52,7 @@ const RegisterPage = () => {
       navigate('/verify-otp', {
         state: {
           email: email,
+          name: name,
           verificationCode: regData?.verification_code || null
         }
       });
@@ -83,7 +84,7 @@ const RegisterPage = () => {
 
         const profile = await response.json();
 
-        await googleLogin({
+        const userData = await googleLogin({
           email: profile.email,
           name: profile.name,
           picture: profile.picture,
@@ -91,6 +92,7 @@ const RegisterPage = () => {
           mode: 'register',
         });
 
+        showWelcome('register', userData?.name || profile.name || '');
         navigate('/dashboard', { replace: true });
       } catch (err) {
         setError(

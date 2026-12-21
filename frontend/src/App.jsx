@@ -2,6 +2,7 @@ import React from 'react';
 import { Routes, Route } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import WelcomeModal from './components/WelcomeModal';
 import LandingPage from './pages/LandingPage';
 import DetectionPage from './pages/DetectionPage';
 import ChatbotPage from './pages/ChatbotPage';
@@ -46,6 +47,7 @@ function App() {
         </Routes>
       </main>
       <Footer />
+      <WelcomeModal />
     </div>
   );
 }

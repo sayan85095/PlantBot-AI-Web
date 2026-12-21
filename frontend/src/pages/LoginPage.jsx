@@ -22,7 +22,7 @@ const LoginPage = () => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState(location.state?.message || '');
   const [loading, setLoading] = useState(false);
-  const { login, googleLogin, sendPhoneOTP, phoneLogin } = useAuth();
+  const { login, googleLogin, sendPhoneOTP, phoneLogin, showWelcome } = useAuth();
 
   const googleLoginWithPopup = useGoogleLogin({
     onSuccess: async (tokenResponse) => {
@@ -45,13 +45,14 @@ const LoginPage = () => {
         const profile = await response.json();
 
         try {
-          await googleLogin({
+          const userData = await googleLogin({
             email: profile.email,
             name: profile.name,
             picture: profile.picture,
             google_id: profile.sub,
             mode: 'login'
           });
+          showWelcome('login', userData?.name || profile.name || '');
         } catch (loginErr) {
           if (loginErr.response?.status === 404) {
             navigate('/register', {
@@ -94,6 +95,7 @@ const LoginPage = () => {
     setLoading(true);
     try {
       const loggedUser = await login(email, password);
+      showWelcome('login', loggedUser?.name || '');
       if (loggedUser?.role === 'admin') {
         navigate('/admin', { replace: true });
       } else {
