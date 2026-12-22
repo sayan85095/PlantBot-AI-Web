@@ -1,4 +1,36 @@
-# 🌱 PlantBot AI: Agricultural AI & Plant Disease Detection Platform
+<div align="center">
+
+# 🌱 PlantBot AI
+
+**AI-Powered Plant Disease Detection & Multilingual Agricultural Assistant**
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://plantbot-vision-ai.vercel.app)
+[![API Docs](https://img.shields.io/badge/API%20Docs-Render-46E3B7?style=for-the-badge&logo=render&logoColor=000000)](https://plantbot-ai-api.onrender.com/docs)
+[![GitHub Repo](https://img.shields.io/badge/Source%20Code-GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/sayan85095/PlantBot-AI-Web)
+
+![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python%203.11-009688?style=flat-square&logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Render-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Gemini AI](https://img.shields.io/badge/Gemini%20AI-Vision%20%26%20Chat-4285F4?style=flat-square&logo=googlegemini&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Languages](https://img.shields.io/badge/Languages-12%20Supported-10B981?style=flat-square)
+
+</div>
+
+---
+
+## 🌐 Live Deployment
+
+| Service | Platform | Live Link |
+| :--- | :--- | :--- |
+| **Frontend Web App** | Vercel | [plantbot-vision-ai.vercel.app](https://plantbot-vision-ai.vercel.app) |
+| **Backend REST API** | Render (Docker) | [plantbot-ai-api.onrender.com/docs](https://plantbot-ai-api.onrender.com/docs) |
+| **Health Endpoint** | Render | [plantbot-ai-api.onrender.com/health](https://plantbot-ai-api.onrender.com/health) |
+| **Source Code** | GitHub | [sayan85095/PlantBot-AI-Web](https://github.com/sayan85095/PlantBot-AI-Web) |
+
+> *Note: First request to the free Render backend may take ~30–50 seconds to wake up after inactivity.*
+
+---
 
 **PlantBot AI** is a full-stack smart agriculture web application that combines computer vision leaf disease diagnosis with **Google Gemini AI** and local **Ollama Gemma 3** for multilingual agronomic care advice, **voice typing**, **12-language support**, downloadable **PDF diagnostic reports**, and an **Admin Dashboard**.
 

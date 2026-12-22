@@ -11,6 +11,6 @@ jobs:
     steps:
       - name: Ping Render Health Endpoint
         run: |
-          curl -fsS "https://plantbot.onrender.com/health" > /dev/null && echo "✅ Service is warm" || echo "❌ Service may be cold"
+          curl -fsS "https://plantbot-ai-api.onrender.com/health" > /dev/null && echo "✅ Service is warm" || echo "❌ Service may be cold"
         env:
-          RENDER_URL: https://plantbot.onrender.com
+          RENDER_URL: https://plantbot-ai-api.onrender.com
