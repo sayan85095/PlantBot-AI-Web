@@ -11,7 +11,7 @@ from typing import List, Optional
 from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 
@@ -65,6 +65,13 @@ def ensure_user_schema():
         for name, ddl_type in new_columns:
             if name not in existing_columns:
                 conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl_type}"))
+        # Widen profile_image on PostgreSQL so long Google avatar URLs never fail
+        if engine.dialect.name == "postgresql":
+            try:
+                conn.execute(text("ALTER TABLE users ALTER COLUMN profile_image TYPE TEXT"))
+                conn.commit()
+            except Exception as alter_err:
+                logger.warning(f"[PlantBot AI] Could not widen profile_image column: {alter_err}")
 
 # Initialize SQLite tables and ensure latest auth schema
 Base.metadata.create_all(bind=engine)
@@ -107,6 +114,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.exception("[PlantBot AI] Unhandled error on %s %s: %s", request.method, request.url.path, exc)
+    headers = {}
+    origin = request.headers.get("origin", "")
+    if origin and (
+        origin in _cors_origins
+        or __import__("re").match(
+            r"https://.*\.(vercel\.app|onrender\.com|trycloudflare\.com|netlify\.app|github\.dev|up\.railway\.app)$",
+            origin,
+        )
+    ):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"Server error: {type(exc).__name__}"},
+        headers=headers,
+    )
 
 # Serve uploaded leaf images statically
 UPLOADS_DIR = os.getenv("UPLOADS_DIR") or os.path.join(os.path.dirname(__file__), "uploads")
@@ -320,9 +348,28 @@ def read_root(request: Request):
     }
 
 
+def is_email_configured() -> bool:
+    gmail_ok = all((
+        os.getenv("GMAIL_CLIENT_ID"),
+        os.getenv("GMAIL_CLIENT_SECRET"),
+        os.getenv("GMAIL_REFRESH_TOKEN"),
+        os.getenv("GMAIL_SENDER_EMAIL"),
+    ))
+    smtp_ok = all((
+        os.getenv("SMTP_HOST"),
+        os.getenv("SMTP_USER"),
+        os.getenv("SMTP_PASSWORD"),
+    ))
+    return gmail_ok or smtp_ok
+
+
 # AUTH ROUTES
 @app.post("/auth/register", response_model=schemas.OTPStatusResponse)
-def register(user_data: schemas.UserCreate, db: Session = Depends(get_db)):
+def register(
+    user_data: schemas.UserCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
     normalized_email = normalize_email(user_data.email)
     existing = get_user_by_email(db, normalized_email)
     if existing:
@@ -333,10 +380,7 @@ def register(user_data: schemas.UserCreate, db: Session = Depends(get_db)):
             existing.verification_code = generate_random_code()
             existing.verification_expiry = datetime.utcnow() + timedelta(minutes=10)
             db.commit()
-            email_sent = send_email(
-                existing.email,
-                "PlantBot AI - Email Verification OTP",
-                f"""Hello {existing.name},
+            otp_body = f"""Hello {existing.name},
 
 Your PlantBot AI email verification OTP is:
 
@@ -347,11 +391,18 @@ This OTP is valid for 10 minutes.
 Regards,
 PlantBot AI Team
 """
-            )
+            email_configured = is_email_configured()
+            if email_configured:
+                background_tasks.add_task(
+                    send_email,
+                    existing.email,
+                    "PlantBot AI - Email Verification OTP",
+                    otp_body,
+                )
             return {
                 "email": existing.email,
                 "is_verified": False,
-                "verification_code": None if email_sent else existing.verification_code
+                "verification_code": None if email_configured else existing.verification_code
             }
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -377,26 +428,30 @@ PlantBot AI Team
 
     logger.info(f"[PlantBot AI] Registered new unverified user '{new_user.email}'")
 
-    email_sent = send_email(
-        new_user.email,
-        "PlantBot AI - Email Verification OTP",
-        f"""Hello {new_user.name},
+    otp_body = f"""Hello {new_user.name},
 
-    Your PlantBot AI email verification OTP is:
+Your PlantBot AI email verification OTP is:
 
-    {verification_code}
+{verification_code}
 
-    This OTP is valid for 10 minutes.
+This OTP is valid for 10 minutes.
 
-    Regards,
-    PlantBot AI Team
-    """
-    )
+Regards,
+PlantBot AI Team
+"""
+    email_configured = is_email_configured()
+    if email_configured:
+        background_tasks.add_task(
+            send_email,
+            new_user.email,
+            "PlantBot AI - Email Verification OTP",
+            otp_body,
+        )
 
     return {
         "email": new_user.email,
         "is_verified": False,
-        "verification_code": None if email_sent else verification_code
+        "verification_code": None if email_configured else verification_code
     }
 
 @app.post("/auth/login", response_model=schemas.TokenResponse)

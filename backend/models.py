@@ -10,7 +10,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     email = Column(String(150), unique=True, index=True, nullable=False)
     phone = Column(String(30), nullable=True)
-    profile_image = Column(String(255), nullable=True)
+    profile_image = Column(Text, nullable=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(50), default="farmer")  # farmer, student, researcher, admin
     is_verified = Column(Boolean, default=False, nullable=False)

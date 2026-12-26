@@ -16,6 +16,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import ProfilePage from './pages/ProfilePage';
+import ContactPage from './pages/ContactPage';
 import { ProtectedRoute, AdminRoute, GuestRoute } from './components/ProtectedRoute';
 
 function App() {
@@ -27,6 +28,7 @@ function App() {
           {/* Public Routes */}
           <Route path="/" element={<LandingPage />} />
           <Route path="/library" element={<DiseaseLibraryPage />} />
+          <Route path="/contact" element={<ContactPage />} />
 
           {/* Guest Only Routes */}
           <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
