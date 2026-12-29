@@ -84,6 +84,9 @@ class AdminAnalyticsResponse(BaseModel):
     avg_confidence: float
     most_detected_disease: str
     disease_distribution: Dict[str, int]
+    feedback_correct: int = 0
+    feedback_incorrect: int = 0
+    feedback_accuracy: float = 0.0
     recent_users: List[UserResponse]
     recent_scans: List["PredictionResponse"]
 
@@ -128,7 +131,38 @@ class PredictionResponse(BaseModel):
     confidence: float
     image_path: Optional[str] = None
     ai_analysis: Optional[AIAnalysisSchema] = None
+    feedback: Optional[str] = None
+    feedback_note: Optional[str] = None
     created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class PredictionFeedbackRequest(BaseModel):
+    feedback: str  # "correct" or "incorrect"
+    note: Optional[str] = None
+
+class CareReminderCreate(BaseModel):
+    prediction_id: Optional[int] = None
+    plant: str
+    disease: Optional[str] = None
+    title: str
+    notes: Optional[str] = None
+    interval_days: int = 3
+    send_confirmation_email: bool = True
+
+class CareReminderResponse(BaseModel):
+    id: int
+    prediction_id: Optional[int] = None
+    plant: str
+    disease: Optional[str] = None
+    title: str
+    notes: Optional[str] = None
+    interval_days: int
+    next_due_at: datetime
+    email_sent: bool = False
+    is_completed: bool = False
+    created_at: datetime
 
     class Config:
         from_attributes = True

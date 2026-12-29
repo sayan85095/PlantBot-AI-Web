@@ -72,6 +72,18 @@ def ensure_user_schema():
                 conn.commit()
             except Exception as alter_err:
                 logger.warning(f"[PlantBot AI] Could not widen profile_image column: {alter_err}")
+    # Ensure feedback columns exist on predictions table
+    if "predictions" in inspector.get_table_names():
+        pred_cols = {col["name"] for col in inspector.get_columns("predictions")}
+        with engine.connect() as conn:
+            if "feedback" not in pred_cols:
+                conn.execute(text("ALTER TABLE predictions ADD COLUMN feedback VARCHAR(20)"))
+            if "feedback_note" not in pred_cols:
+                conn.execute(text("ALTER TABLE predictions ADD COLUMN feedback_note TEXT"))
+            try:
+                conn.commit()
+            except Exception:
+                pass
 
 # Initialize SQLite tables and ensure latest auth schema
 Base.metadata.create_all(bind=engine)
@@ -1157,6 +1169,154 @@ def get_dashboard_stats(
         "disease_distribution": disease_counts,
         "recent_scans": recent_scans,
     }
+
+
+# CARE REMINDER ROUTES (Spray & Watering Reminders with Gmail API)
+def send_reminder_email(to_email: str, name: str, plant: str, disease: Optional[str], title: str, notes: Optional[str], due_dt: datetime, interval_days: int) -> bool:
+    due_str = due_dt.strftime("%d %b %Y, %I:%M %p UTC")
+    disease_line = f"Detected Condition: {disease}\n" if disease else ""
+    notes_line = f"Notes: {notes}\n" if notes else ""
+    subject = f"PlantBot AI Reminder: {title} ({plant})"
+    body = f"""Hello {name},
+
+This is your PlantBot AI Spray & Watering Care Reminder!
+
+Task: {title}
+Crop / Plant: {plant}
+{disease_line}Repeat Every: {interval_days} day(s)
+Next Scheduled Care: {due_str}
+{notes_line}
+Tip: Always spray early morning or late evening to avoid leaf burn and check leaf undersides for pests.
+
+Regards,
+PlantBot AI Team
+"""
+    return send_email(to_email, subject, body)
+
+
+@app.post("/reminders", response_model=schemas.CareReminderResponse)
+def create_care_reminder(
+    payload: schemas.CareReminderCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    interval = max(1, min(90, int(payload.interval_days or 3)))
+    next_due = datetime.utcnow() + timedelta(days=interval)
+    reminder = models.CareReminder(
+        user_id=current_user.id,
+        prediction_id=payload.prediction_id,
+        plant=payload.plant.strip(),
+        disease=payload.disease.strip() if payload.disease else None,
+        title=payload.title.strip(),
+        notes=payload.notes.strip() if payload.notes else None,
+        interval_days=interval,
+        next_due_at=next_due,
+        email_sent=False,
+        is_completed=False,
+    )
+    db.add(reminder)
+    db.commit()
+    db.refresh(reminder)
+
+    if payload.send_confirmation_email and is_email_configured():
+        background_tasks.add_task(
+            send_reminder_email,
+            current_user.email,
+            current_user.name,
+            reminder.plant,
+            reminder.disease,
+            reminder.title,
+            reminder.notes,
+            reminder.next_due_at,
+            reminder.interval_days,
+        )
+        reminder.email_sent = True
+        db.commit()
+        db.refresh(reminder)
+
+    return reminder
+
+
+@app.get("/reminders", response_model=List[schemas.CareReminderResponse])
+def list_care_reminders(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    return (
+        db.query(models.CareReminder)
+        .filter(models.CareReminder.user_id == current_user.id)
+        .order_by(models.CareReminder.is_completed.asc(), models.CareReminder.next_due_at.asc())
+        .all()
+    )
+
+
+@app.put("/reminders/{reminder_id}/toggle", response_model=schemas.CareReminderResponse)
+def toggle_care_reminder(
+    reminder_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    reminder = db.query(models.CareReminder).filter(
+        models.CareReminder.id == reminder_id,
+        models.CareReminder.user_id == current_user.id
+    ).first()
+    if not reminder:
+        raise HTTPException(status_code=404, detail="Reminder not found.")
+    reminder.is_completed = not reminder.is_completed
+    if not reminder.is_completed:
+        reminder.next_due_at = datetime.utcnow() + timedelta(days=reminder.interval_days)
+    db.commit()
+    db.refresh(reminder)
+    return reminder
+
+
+@app.post("/reminders/{reminder_id}/send-email", response_model=schemas.MessageResponse)
+def send_care_reminder_now(
+    reminder_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    reminder = db.query(models.CareReminder).filter(
+        models.CareReminder.id == reminder_id,
+        models.CareReminder.user_id == current_user.id
+    ).first()
+    if not reminder:
+        raise HTTPException(status_code=404, detail="Reminder not found.")
+    if not is_email_configured():
+        raise HTTPException(status_code=400, detail="Email service is not configured on the server.")
+    background_tasks.add_task(
+        send_reminder_email,
+        current_user.email,
+        current_user.name,
+        reminder.plant,
+        reminder.disease,
+        reminder.title,
+        reminder.notes,
+        reminder.next_due_at,
+        reminder.interval_days,
+    )
+    reminder.email_sent = True
+    db.commit()
+    return {"detail": f"Reminder email queued for {current_user.email}."}
+
+
+@app.delete("/reminders/{reminder_id}")
+def delete_care_reminder(
+    reminder_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    reminder = db.query(models.CareReminder).filter(
+        models.CareReminder.id == reminder_id,
+        models.CareReminder.user_id == current_user.id
+    ).first()
+    if not reminder:
+        raise HTTPException(status_code=404, detail="Reminder not found.")
+    db.delete(reminder)
+    db.commit()
+    return {"message": "Reminder deleted."}
 
 
 # SERVE FRONTEND SPA & STATIC ASSETS

@@ -14,7 +14,9 @@ import {
   HelpCircle,
   ShieldAlert,
   Mic,
-  MicOff
+  MicOff,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -67,6 +69,7 @@ const ChatbotPage = () => {
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [voiceError, setVoiceError] = useState('');
   const [voiceLang, setVoiceLang] = useState(
     SPEECH_LANG_MAP[(i18n.language || 'en').split('-')[0]] || 'en-IN'
@@ -94,7 +97,7 @@ const ChatbotPage = () => {
     }
   }, [i18n.language]);
 
-  // Stop speech recognition if user leaves the page
+  // Stop speech recognition & TTS if user leaves the page
   useEffect(() => {
     return () => {
       if (recognitionRef.current) {
@@ -103,8 +106,59 @@ const ChatbotPage = () => {
         } catch (_) {}
         recognitionRef.current = null;
       }
+      if (typeof window !== 'undefined' && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
+
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  };
+
+  const toggleSpeakMessage = (msg) => {
+    setVoiceError('');
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      setVoiceError('Text-to-Speech is not supported in this browser.');
+      return;
+    }
+
+    if (speakingMsgId === msg.id) {
+      stopSpeaking();
+      return;
+    }
+
+    stopSpeaking();
+    const cleanText = (msg.text || '')
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[#*_`>~]/g, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleanText) return;
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = voiceLang;
+    utterance.rate = 0.96;
+
+    const voices = window.speechSynthesis.getVoices();
+    const langPrefix = voiceLang.split('-')[0].toLowerCase();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === voiceLang.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+
+    utterance.onstart = () => setSpeakingMsgId(msg.id);
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+
+    window.speechSynthesis.speak(utterance);
+  };
 
   const stopVoiceTyping = () => {
     if (recognitionRef.current) {
@@ -243,6 +297,7 @@ const ChatbotPage = () => {
   };
 
   const clearChat = () => {
+    stopSpeaking();
     setMessages([
       {
         id: 'init-1',
@@ -322,12 +377,36 @@ const ChatbotPage = () => {
               </div>
 
               {/* Message Bubble */}
-              <div className={`max-w-[82%] p-4 rounded-2xl text-sm leading-relaxed ${
+              <div className={`max-w-[82%] p-4 rounded-2xl text-sm leading-relaxed space-y-2 ${
                 msg.role === 'user'
                   ? 'bg-emerald-600 text-white font-medium rounded-tr-none'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-none border border-slate-200/50 dark:border-slate-700/50'
               }`}>
                 <p className="whitespace-pre-wrap">{msg.text}</p>
+                {msg.role === 'assistant' && (
+                  <div className="flex items-center justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeakMessage(msg)}
+                      title={speakingMsgId === msg.id ? 'Stop speaking' : 'Listen to reply'}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        speakingMsgId === msg.id
+                          ? 'bg-rose-500 text-white animate-pulse'
+                          : 'bg-white/80 dark:bg-slate-900/80 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {speakingMsgId === msg.id ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5" /> Stop
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" /> Listen
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             </motion.div>
           ))}

@@ -22,7 +22,9 @@ import {
   Layers,
   Leaf,
   LogOut,
-  ArrowLeft
+  ArrowLeft,
+  ThumbsUp,
+  ThumbsDown
 } from 'lucide-react';
 
 const AdminDashboardPage = () => {
@@ -443,6 +445,31 @@ const AdminDashboardPage = () => {
                     <p className="text-[11px] text-slate-500 font-semibold">Most Diagnosed</p>
                   </div>
 
+                </div>
+
+                {/* User Diagnosis Feedback & Real-World Accuracy Card */}
+                <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      User Diagnosis Feedback Accuracy
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Tracks thumbs-up vs thumbs-down ratings submitted on leaf diagnosis results.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                      <ThumbsUp className="w-4 h-4" />
+                      {analytics?.feedback_correct || 0} Accurate
+                    </div>
+                    <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-extrabold text-rose-700 dark:text-rose-300">
+                      <ThumbsDown className="w-4 h-4" />
+                      {analytics?.feedback_incorrect || 0} Incorrect
+                    </div>
+                    <div className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-black">
+                      {analytics?.feedback_accuracy ?? 0}% Accuracy
+                    </div>
+                  </div>
                 </div>
 
                 {/* Disease Distribution & Recent Users Grid */}

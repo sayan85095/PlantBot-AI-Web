@@ -317,6 +317,28 @@ def get_prediction_by_id(
     return prediction
 
 
+@router.post("/predictions/{prediction_id}/feedback", response_model=schemas.PredictionResponse)
+def submit_prediction_feedback(
+    prediction_id: int,
+    payload: schemas.PredictionFeedbackRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    fb = (payload.feedback or "").strip().lower()
+    if fb not in ("correct", "incorrect"):
+        raise HTTPException(status_code=400, detail="Feedback must be 'correct' or 'incorrect'.")
+    prediction = db.query(models.Prediction).filter(models.Prediction.id == prediction_id).first()
+    if not prediction:
+        raise HTTPException(status_code=404, detail="Prediction record not found.")
+    if prediction.user_id and prediction.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="Unauthorized to rate this prediction.")
+    prediction.feedback = fb
+    prediction.feedback_note = payload.note.strip() if payload.note else None
+    db.commit()
+    db.refresh(prediction)
+    return prediction
+
+
 @router.delete("/predictions/{prediction_id}")
 def delete_prediction(
     prediction_id: int, 

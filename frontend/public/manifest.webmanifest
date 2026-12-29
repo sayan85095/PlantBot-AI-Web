@@ -1,0 +1,18 @@
+{
+  "name": "PlantBot AI - Smart Plant Disease Detection",
+  "short_name": "PlantBot AI",
+  "description": "AI-powered plant disease detection, voice agronomy assistant, weather risk alerts, and offline crop disease library.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#059669",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/plant-leaf.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

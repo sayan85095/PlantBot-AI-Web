@@ -39,6 +39,8 @@ class Prediction(Base):
     status = Column(String(50), nullable=False)  # Healthy, Diseased
     image_path = Column(String(255), nullable=False)
     ai_analysis = Column(JSON, nullable=True)
+    feedback = Column(String(20), nullable=True)  # correct, incorrect
+    feedback_note = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="predictions")
@@ -66,6 +68,23 @@ class ChatMessage(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = relationship("User", back_populates="chat_messages")
+
+class CareReminder(Base):
+    __tablename__ = "care_reminders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    prediction_id = Column(Integer, ForeignKey("predictions.id"), nullable=True)
+    plant = Column(String(100), nullable=False)
+    disease = Column(String(150), nullable=True)
+    title = Column(String(200), nullable=False)
+    notes = Column(Text, nullable=True)
+    interval_days = Column(Integer, default=3, nullable=False)
+    next_due_at = Column(DateTime, nullable=False)
+    email_sent = Column(Boolean, default=False, nullable=False)
+    is_completed = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 
 class AdminRequest(Base):
     __tablename__ = "admin_requests"

@@ -26,6 +26,9 @@ import {
   Cell 
 } from 'recharts';
 import api from '../services/api';
+import WeatherRiskWidget from '../components/WeatherRiskWidget';
+import RecoveryTrackerCard from '../components/RecoveryTrackerCard';
+import CareRemindersCard from '../components/CareRemindersCard';
 
 const DashboardPage = () => {
   const { t } = useTranslation();
@@ -177,6 +180,14 @@ const DashboardPage = () => {
           </div>
 
         </div>
+
+        {/* WEATHER RISK, RECOVERY TRACKER & CARE REMINDERS */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <WeatherRiskWidget />
+          <RecoveryTrackerCard />
+        </div>
+
+        <CareRemindersCard />
 
         {/* RECENT SCANS TABLE */}
         <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">

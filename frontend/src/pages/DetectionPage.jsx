@@ -20,10 +20,17 @@ import {
   FileText,
   Camera,
   Video,
-  PlayCircle
+  PlayCircle,
+  ThumbsUp,
+  ThumbsDown,
+  MapPin,
+  BellRing,
+  Clock,
+  ExternalLink
 } from 'lucide-react';
 import api from '../services/api';
 import { generateDiagnosticPDF } from '../services/pdfService';
+import LeafHeatmapOverlay from '../components/LeafHeatmapOverlay';
 
 const DetectionPage = () => {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -33,6 +40,11 @@ const DetectionPage = () => {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('symptoms');
+  const [affectedAreaPct, setAffectedAreaPct] = useState(0);
+  const [feedbackState, setFeedbackState] = useState(null); // 'correct' | 'incorrect' | null
+  const [feedbackStatus, setFeedbackStatus] = useState('');
+  const [reminderStatus, setReminderStatus] = useState('');
+  const [settingReminder, setSettingReminder] = useState(false);
   
   // Webcam states
   const [isWebcamActive, setIsWebcamActive] = useState(false);
@@ -535,6 +547,176 @@ const DetectionPage = () => {
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{t('detection.confidenceLabel')}</span>
                     <p className="text-lg font-black text-slate-900 dark:text-white mt-1">{result.confidence}%</p>
+                  </div>
+                </div>
+
+                {/* Disease Severity Meter & Urgency Badge */}
+                {(() => {
+                  const isHealthy = result.status === 'Healthy';
+                  const severeKeywords = /late blight|blast|hlb|greening|canker|black rot/i;
+                  const severityPct = isHealthy
+                    ? 8
+                    : Math.min(
+                        98,
+                        Math.max(
+                          28,
+                          affectedAreaPct > 0
+                            ? Math.round(affectedAreaPct * 1.45)
+                            : severeKeywords.test(result.disease || '')
+                              ? 78
+                              : 48
+                        )
+                      );
+                  const level = isHealthy
+                    ? { label: 'Healthy', color: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300', badge: 'bg-emerald-100 dark:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800', urgency: 'Routine monitoring every 7 days' }
+                    : severityPct >= 65
+                      ? { label: 'Severe', color: 'bg-rose-500', text: 'text-rose-700 dark:text-rose-300', badge: 'bg-rose-100 dark:bg-rose-950/70 border-rose-300 dark:border-rose-800', urgency: 'Action needed within 24 hours!' }
+                      : severityPct >= 38
+                        ? { label: 'Moderate', color: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300', badge: 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 dark:border-amber-800', urgency: 'Action needed within 2–3 days' }
+                        : { label: 'Mild', color: 'bg-yellow-400', text: 'text-yellow-700 dark:text-yellow-300', badge: 'bg-yellow-100 dark:bg-yellow-950/70 border-yellow-300 dark:border-yellow-800', urgency: 'Monitor closely & start prevention' };
+
+                  return (
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">Severity Level:</span>
+                          <span className={`px-2.5 py-0.5 rounded-full border text-xs font-black ${level.badge} ${level.text}`}>
+                            {level.label} ({severityPct}%)
+                          </span>
+                        </div>
+                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${level.text}`}>
+                          <Clock className="w-3.5 h-3.5" />
+                          {level.urgency}
+                        </span>
+                      </div>
+                      <div className="w-full h-3 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ${level.color}`}
+                          style={{ width: `${severityPct}%` }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[10px] font-bold text-slate-400 uppercase">
+                        <span>Mild</span>
+                        <span>Moderate</span>
+                        <span>Severe</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Affected Area Heatmap Overlay */}
+                {previewUrl && (
+                  <LeafHeatmapOverlay
+                    imageUrl={previewUrl}
+                    isHealthy={result.status === 'Healthy'}
+                    onStats={setAffectedAreaPct}
+                  />
+                )}
+
+                {/* Diagnosis Feedback (👍 / 👎) + Spray Reminder + Nearby Agro-Stores */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+                    <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                      Was this diagnosis accurate?
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!result.id) return;
+                          try {
+                            await api.post(`/predictions/${result.id}/feedback`, { feedback: 'correct' });
+                            setFeedbackState('correct');
+                            setFeedbackStatus('Thanks! Marked as accurate.');
+                          } catch {
+                            setFeedbackStatus('Could not save feedback.');
+                          }
+                        }}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          feedbackState === 'correct'
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                        }`}
+                      >
+                        <ThumbsUp className="w-3.5 h-3.5" /> Accurate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!result.id) return;
+                          try {
+                            await api.post(`/predictions/${result.id}/feedback`, { feedback: 'incorrect' });
+                            setFeedbackState('incorrect');
+                            setFeedbackStatus('Thanks! Recorded for model improvement.');
+                          } catch {
+                            setFeedbackStatus('Could not save feedback.');
+                          }
+                        }}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          feedbackState === 'incorrect'
+                            ? 'bg-rose-600 border-rose-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-rose-400'
+                        }`}
+                      >
+                        <ThumbsDown className="w-3.5 h-3.5" /> Incorrect
+                      </button>
+                    </div>
+                    {feedbackStatus && <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">{feedbackStatus}</p>}
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+                    <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                      Quick Actions & Nearby Help
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={settingReminder}
+                        onClick={async () => {
+                          setSettingReminder(true);
+                          setReminderStatus('');
+                          try {
+                            const suggestedTitle = result.status === 'Healthy'
+                              ? 'Routine Leaf Health Check'
+                              : `Follow-up Treatment (${result.disease})`;
+                            await api.post('/reminders', {
+                              prediction_id: result.id || null,
+                              plant: result.plant,
+                              disease: result.disease,
+                              title: suggestedTitle,
+                              interval_days: result.status === 'Healthy' ? 7 : 3,
+                              send_confirmation_email: true,
+                            });
+                            setReminderStatus('Reminder set! Email alert sent via Gmail API.');
+                          } catch {
+                            setReminderStatus('Please sign in to save reminders.');
+                          } finally {
+                            setSettingReminder(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                      >
+                        <BellRing className="w-3.5 h-3.5" />
+                        {settingReminder ? 'Saving...' : result.status === 'Healthy' ? '7-Day Check Reminder' : '3-Day Spray Reminder'}
+                      </button>
+                      <a
+                        href={`https://www.google.com/maps/search/Krishi+Vigyan+Kendra+near+me`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-bold"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-emerald-500" /> Krishi Kendra <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
+                        href={`https://www.google.com/maps/search/${encodeURIComponent('agriculture fertilizer pesticide store near me')}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-xs font-bold"
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-sky-500" /> Agro-Stores <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    {reminderStatus && <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">{reminderStatus}</p>}
                   </div>
                 </div>
               </div>

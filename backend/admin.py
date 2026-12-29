@@ -43,6 +43,11 @@ def get_admin_analytics(
     recent_users = db.query(models.User).order_by(models.User.created_at.desc()).limit(5).all()
     recent_scans = db.query(models.Prediction).order_by(models.Prediction.created_at.desc()).limit(5).all()
 
+    feedback_correct = sum(1 for s in all_scans if getattr(s, "feedback", None) == "correct")
+    feedback_incorrect = sum(1 for s in all_scans if getattr(s, "feedback", None) == "incorrect")
+    feedback_total = feedback_correct + feedback_incorrect
+    feedback_accuracy = round((feedback_correct / feedback_total) * 100.0, 1) if feedback_total > 0 else 0.0
+
     return {
         "total_users": total_users,
         "verified_users": verified_users,
@@ -53,6 +58,9 @@ def get_admin_analytics(
         "avg_confidence": round(avg_conf, 2),
         "most_detected_disease": most_detected,
         "disease_distribution": disease_counts,
+        "feedback_correct": feedback_correct,
+        "feedback_incorrect": feedback_incorrect,
+        "feedback_accuracy": feedback_accuracy,
         "recent_users": recent_users,
         "recent_scans": recent_scans
     }
