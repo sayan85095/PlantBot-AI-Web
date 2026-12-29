@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://plantbot-vision-ai.vercel.app/sitemap.xml
