@@ -42,48 +42,62 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("plantbot.main")
 
 def ensure_user_schema():
-    inspector = inspect(engine)
-    if "users" not in inspector.get_table_names():
-        return
+    try:
+        inspector = inspect(engine)
+        table_names = set(inspector.get_table_names())
+        if "users" not in table_names:
+            return
 
-    existing_columns = {col["name"] for col in inspector.get_columns("users")}
-    new_columns = [
-        ("phone", "VARCHAR(30)"),
-        ("profile_image", "VARCHAR(255)"),
-        ("is_verified", "BOOLEAN DEFAULT 0"),
-        ("is_blocked", "BOOLEAN DEFAULT 0"),
-        ("phone_verified", "BOOLEAN DEFAULT 0"),
-        ("phone_verification_code", "VARCHAR(6)"),
-        ("phone_verification_expiry", "DATETIME"),
-        ("google_id", "VARCHAR(100)"),
-        ("verification_code", "VARCHAR(6)"),
-        ("verification_expiry", "DATETIME"),
-        ("password_reset_token", "VARCHAR(255)"),
-        ("password_reset_expiry", "DATETIME"),
-    ]
-    with engine.connect() as conn:
-        for name, ddl_type in new_columns:
-            if name not in existing_columns:
-                conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl_type}"))
-        # Widen profile_image on PostgreSQL so long Google avatar URLs never fail
-        if engine.dialect.name == "postgresql":
-            try:
-                conn.execute(text("ALTER TABLE users ALTER COLUMN profile_image TYPE TEXT"))
-                conn.commit()
-            except Exception as alter_err:
-                logger.warning(f"[PlantBot AI] Could not widen profile_image column: {alter_err}")
-    # Ensure feedback columns exist on predictions table
-    if "predictions" in inspector.get_table_names():
-        pred_cols = {col["name"] for col in inspector.get_columns("predictions")}
-        with engine.connect() as conn:
+        user_cols_info = {col["name"]: col for col in inspector.get_columns("users")}
+        existing_columns = set(user_cols_info.keys())
+        is_pg = engine.dialect.name == "postgresql"
+        new_columns = [
+            ("phone", "VARCHAR(30)"),
+            ("profile_image", "TEXT" if is_pg else "VARCHAR(255)"),
+            ("is_verified", "BOOLEAN DEFAULT FALSE" if is_pg else "BOOLEAN DEFAULT 0"),
+            ("is_blocked", "BOOLEAN DEFAULT FALSE" if is_pg else "BOOLEAN DEFAULT 0"),
+            ("phone_verified", "BOOLEAN DEFAULT FALSE" if is_pg else "BOOLEAN DEFAULT 0"),
+            ("phone_verification_code", "VARCHAR(6)"),
+            ("phone_verification_expiry", "TIMESTAMP" if is_pg else "DATETIME"),
+            ("google_id", "VARCHAR(100)"),
+            ("verification_code", "VARCHAR(6)"),
+            ("verification_expiry", "TIMESTAMP" if is_pg else "DATETIME"),
+            ("password_reset_token", "VARCHAR(255)"),
+            ("password_reset_expiry", "TIMESTAMP" if is_pg else "DATETIME"),
+        ]
+
+        missing_user_cols = [(n, t) for n, t in new_columns if n not in existing_columns]
+        profile_col = user_cols_info.get("profile_image")
+        needs_widen = (
+            is_pg
+            and profile_col is not None
+            and "TEXT" not in str(profile_col.get("type", "")).upper()
+        )
+
+        if missing_user_cols or needs_widen:
+            with engine.begin() as conn:
+                if is_pg:
+                    conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+                for name, ddl_type in missing_user_cols:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} {ddl_type}"))
+                if needs_widen:
+                    conn.execute(text("ALTER TABLE users ALTER COLUMN profile_image TYPE TEXT"))
+
+        if "predictions" in table_names:
+            pred_cols = {col["name"] for col in inspector.get_columns("predictions")}
+            missing_pred_cols = []
             if "feedback" not in pred_cols:
-                conn.execute(text("ALTER TABLE predictions ADD COLUMN feedback VARCHAR(20)"))
+                missing_pred_cols.append(("feedback", "VARCHAR(20)"))
             if "feedback_note" not in pred_cols:
-                conn.execute(text("ALTER TABLE predictions ADD COLUMN feedback_note TEXT"))
-            try:
-                conn.commit()
-            except Exception:
-                pass
+                missing_pred_cols.append(("feedback_note", "TEXT"))
+            if missing_pred_cols:
+                with engine.begin() as conn:
+                    if is_pg:
+                        conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+                    for name, ddl_type in missing_pred_cols:
+                        conn.execute(text(f"ALTER TABLE predictions ADD COLUMN {name} {ddl_type}"))
+    except Exception as schema_err:
+        logger.warning(f"[PlantBot AI] Non-fatal schema check warning: {schema_err}")
 
 # Initialize SQLite tables and ensure latest auth schema
 Base.metadata.create_all(bind=engine)
